@@ -114,6 +114,21 @@ def get_customer_stats():
     """
     return query
 
+def get_country_stats():
+    """Get country statistics"""
+    query = """
+    SELECT TOP 10
+        dc.Country as country,
+        COUNT(fo.OrderID) as order_count,
+        SUM(CASE WHEN fo.IsShipped = 1 THEN 1 ELSE 0 END) as shipped_count
+    FROM FactOrders fo
+    JOIN DimCustomer dc ON fo.CustomerKey = dc.CustomerKey
+    WHERE dc.Country IS NOT NULL
+    GROUP BY dc.Country
+    ORDER BY order_count DESC
+    """
+    return query
+
 # ========== MAIN APP ==========
 def main():
     # Title and refresh button
@@ -213,6 +228,7 @@ def main():
     with tab1:
         # Status distribution pie chart
         if not df.empty:
+            # Première ligne : 2 graphiques
             col1, col2 = st.columns(2)
             
             with col1:
@@ -246,6 +262,93 @@ def main():
                         xaxis_tickangle=-45
                     )
                     st.plotly_chart(fig2, use_container_width=True)
+            
+            # Ligne séparatrice
+            st.markdown("---")
+            
+            # Deuxième ligne : Graphique par pays
+            st.subheader("🌍 Geographic Distribution")
+            
+            if conn:
+                # Récupérer les données par pays
+                country_df = pd.read_sql(get_country_stats(), conn)
+                
+                if not country_df.empty:
+                    # Créer deux colonnes pour le graphique et les métriques
+                    col_left, col_right = st.columns([2, 1])
+                    
+                    with col_left:
+                        # Graphique à barres par pays
+                        fig_country = px.bar(
+                            country_df,
+                            x='country',
+                            y='order_count',
+                            title="Top 10 Countries by Orders",
+                            color='order_count',
+                            color_continuous_scale='Viridis',
+                            hover_data=['shipped_count']
+                        )
+                        fig_country.update_layout(
+                            xaxis_title="Country",
+                            yaxis_title="Number of Orders",
+                            xaxis_tickangle=-45,
+                            height=400
+                        )
+                        st.plotly_chart(fig_country, use_container_width=True)
+                    
+                    with col_right:
+                        # Métriques pour les 3 premiers pays
+                        st.markdown("### 🏆 Top Performers")
+                        
+                        # Top 3 des pays
+                        top_countries = country_df.head(3)
+                        
+                        for i, (_, row) in enumerate(top_countries.iterrows()):
+                            # Calcul du taux d'expédition
+                            shipping_rate = (row['shipped_count'] / row['order_count'] * 100) if row['order_count'] > 0 else 0
+                            
+                            # Affichage en carte
+                            st.markdown(f"""
+                            <div style="
+                                background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+                                padding: 15px;
+                                border-radius: 10px;
+                                margin-bottom: 10px;
+                                box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+                            ">
+                                <h4 style="margin: 0; color: #2c3e50;">{row['country']}</h4>
+                                <p style="margin: 5px 0; font-size: 1.5rem; font-weight: bold; color: #3498db;">
+                                    {row['order_count']:,} orders
+                                </p>
+                                <p style="margin: 0; color: #7f8c8d;">
+                                    📦 {row['shipped_count']:,} shipped
+                                </p>
+                                <p style="margin: 0; color: #27ae60;">
+                                    📊 {shipping_rate:.1f}% rate
+                                </p>
+                            </div>
+                            """, unsafe_allow_html=True)
+                        
+                        # Statistiques globales par pays
+                        st.markdown("### 📊 Country Stats")
+                        total_countries = len(country_df)
+                        avg_orders = country_df['order_count'].mean()
+                        
+                        st.metric("Total Countries", f"{total_countries}")
+                        st.metric("Avg Orders/Country", f"{avg_orders:.1f}")
+                        
+                        # Bouton pour voir tous les pays
+                        if st.button("📋 View All Countries", use_container_width=True):
+                            st.dataframe(
+                                country_df,
+                                use_container_width=True,
+                                column_config={
+                                    "country": "Country",
+                                    "order_count": "Total Orders",
+                                    "shipped_count": "Shipped Orders"
+                                },
+                                hide_index=True
+                            )
     
     with tab2:
         if conn:
